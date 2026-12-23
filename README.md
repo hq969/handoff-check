@@ -1,5 +1,5 @@
 # HANDOFF CHECK
-[![CI](https://github.com/<hq969>/handoff-check/actions/workflows/ci.yml/badge.svg)](https://github.com/<hq969>/handoff-check/actions/workflows/ci.yml)
+
 
 **Evidence-Based Incident Handoff Verification Platform** — built for **IRYS Challenge 02**.
 
