@@ -1,0 +1,268 @@
+{
+  "id": "INC-2026-0418",
+  "title": "Checkout Payment Timeout Spike — EU-West Production",
+  "severity": "SEV-1",
+  "environment": "production",
+  "region": "eu-west-1",
+  "startedAt": "2026-12-23T14:09:48Z",
+  "handoffAt": "2026-12-23T14:35:00Z",
+  "affectedServices": [
+    "checkout-api",
+    "payment-gateway-adapter",
+    "stripe-webhook-worker"
+  ],
+  "customerImpact": "18.4% checkout failure rate (~420 failed orders/min at peak) in EU-West storefront.",
+  "rollbackContext": {
+    "targetService": "checkout-api",
+    "badRevision": "v2.42.0",
+    "expectedRollbackTarget": "v2.41.3",
+    "rollbackOperationId": "rbk-eu-8821",
+    "maxAcceptableErrorRatePct": 1.0
+  },
+  "conventionalSummary": {
+    "author": "Maya Lin (Outgoing Primary IC)",
+    "writtenAt": "2026-12-23T14:32:10Z",
+    "channel": "#inc-0418-checkout",
+    "prose": "At 14:09 UTC we saw a SEV-1 spike in checkout payment timeouts right after deploying checkout-api v2.42.0. Traces pointed to a tightened payment client timeout (4500ms down to 800ms) in payment-gateway-adapter. We initiated an ArgoCD rollback to v2.41.3 at 14:24 UTC. Dashboard errors appear to be calming down and Slack reports look good. Incoming SRE should keep an eye on the webhook retry queue during shift handoff.",
+    "riskNote": "Notice how this prose summary blurs rollback initiation with rollback completion and treats Slack impressions as operational recovery."
+  },
+  "decisionOwner": {
+    "outgoing": {
+      "name": "Maya Lin",
+      "role": "Primary Incident Commander",
+      "handle": "@maya.lin",
+      "shift": "EMEA Day (06:00–14:30 UTC)"
+    },
+    "incoming": {
+      "name": "Devon Patel",
+      "role": "Incoming Decision Owner (On-Call SRE)",
+      "handle": "@devon.patel",
+      "shift": "US-East Primary (14:30–22:30 UTC)"
+    },
+    "authorityRule": "Command ownership transfers only after mandatory verification gates pass or an explicit SEV-1 escalation override is logged by the VP of Engineering."
+  },
+  "handoffItems": {
+    "openQuestions": [
+      {
+        "id": "OQ-01",
+        "title": "Is stripe-webhook-worker accumulating an unscraped retry backlog?",
+        "detail": "Metrics scrape stopped at 14:29:00 UTC (262s gap). Cannot confirm whether delayed payment webhooks are draining or backing up in SQS.",
+        "sourceEventIds": ["EVT-010"],
+        "owner": "Devon Patel (@devon.patel)"
+      },
+      {
+        "id": "OQ-02",
+        "title": "Are any EU-West customers stuck in pending payment capture from v2.42.0?",
+        "detail": "Need Finance/Payments reconciliation query for orders timed out between 14:09:48 UTC and rollback completion.",
+        "sourceEventIds": ["EVT-002", "EVT-004"],
+        "owner": "Payments On-Call (@payments-sre)"
+      }
+    ],
+    "nextSteps": [
+      {
+        "id": "NS-01",
+        "title": "Verify authoritative rollback completion to v2.41.3",
+        "detail": "Require ArgoCD / Kubernetes rollout confirmation showing SUCCEEDED, 12/12 ready replicas, verification hash, and post-rollback error rate < 1.0%.",
+        "sourceEventIds": ["EVT-006", "EVT-008"],
+        "owner": "Devon Patel (@devon.patel)",
+        "priority": "P0",
+        "status": "blocked",
+        "dynamicWhenReady": {
+          "title": "Rollback to v2.41.3 verified and documented",
+          "detail": "Authoritative rollback confirmation and healthy post-rollback probe passed all mandatory gates.",
+          "status": "resolved"
+        }
+      },
+      {
+        "id": "NS-02",
+        "title": "Restore metrics scrape for stripe-webhook-worker",
+        "detail": "Inspect ServiceMonitor pod labels and verify SQS dead-letter queue depth stays at zero after rollback.",
+        "sourceEventIds": ["EVT-010"],
+        "owner": "Devon Patel (@devon.patel)",
+        "priority": "P1",
+        "status": "pending"
+      },
+      {
+        "id": "NS-03",
+        "title": "Revert timeout config regression & add CI guard",
+        "detail": "Open hotfix PR restoring PAYMENT_CLIENT_TIMEOUT_MS=4500ms and add config-bounds validation before re-releasing v2.42.x.",
+        "sourceEventIds": ["EVT-005"],
+        "owner": "Checkout Team (@checkout-eng)",
+        "priority": "P2",
+        "status": "pending"
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "EVT-001",
+      "timestamp": "2026-12-23T14:04:12Z",
+      "source": "argocd",
+      "sourceAuthority": "authoritative_system",
+      "actor": "argocd-sync-controller",
+      "category": "deployment",
+      "summary": "Deployed checkout-api v2.42.0 to prod-eu-west-1",
+      "details": "Automated CD sync completed rollout of checkout-api:v2.42.0 across 12 replicas in cluster prod-eu-west-1.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "cluster": "prod-eu-west-1",
+        "namespace": "checkout-prod",
+        "previousRevision": "v2.41.3",
+        "targetRevision": "v2.42.0",
+        "deploymentStatus": "SUCCEEDED",
+        "replicasReady": 12,
+        "replicasDesired": 12,
+        "verificationHash": "sha256:3b18d4e9a7c2"
+      }
+    },
+    {
+      "id": "EVT-002",
+      "timestamp": "2026-12-23T14:09:48Z",
+      "source": "prometheus",
+      "sourceAuthority": "observability_telemetry",
+      "actor": "alertmanager-eu-west",
+      "category": "detection",
+      "summary": "Alert fired: CheckoutPaymentTimeoutHigh (18.4% 5xx/504)",
+      "details": "SLO burn-rate alert triggered after checkout POST /v2/payments error rate spiked from 0.14% baseline to 18.4%.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "cluster": "prod-eu-west-1",
+        "alertName": "CheckoutPaymentTimeoutHigh",
+        "errorRatePct": 18.4,
+        "p95LatencyMs": 4120
+      }
+    },
+    {
+      "id": "EVT-003",
+      "timestamp": "2026-12-23T14:10:05Z",
+      "source": "pagerduty",
+      "sourceAuthority": "authoritative_system",
+      "actor": "pagerduty-routing",
+      "category": "triage",
+      "summary": "SEV-1 incident opened and Maya Lin paged",
+      "details": "PagerDuty policy checkout-primary created INC-2026-0418 and acknowledged by Maya Lin at 14:10:42 UTC.",
+      "evidenceMetadata": {
+        "incidentKey": "INC-2026-0418",
+        "service": "checkout-api"
+      }
+    },
+    {
+      "id": "EVT-004",
+      "timestamp": "2026-12-23T14:16:30Z",
+      "source": "datadog",
+      "sourceAuthority": "observability_telemetry",
+      "actor": "datadog-apm",
+      "category": "root_cause",
+      "summary": "APM traces isolated upstream timeout saturation",
+      "details": "Distributed traces show 94% of failed checkout spans terminating with DeadlineExceeded at 800ms inside payment-gateway-adapter.",
+      "evidenceMetadata": {
+        "service": "payment-gateway-adapter",
+        "cluster": "prod-eu-west-1",
+        "errorRatePct": 17.9,
+        "p95LatencyMs": 804
+      }
+    },
+    {
+      "id": "EVT-005",
+      "timestamp": "2026-12-23T14:19:11Z",
+      "source": "github",
+      "sourceAuthority": "authoritative_system",
+      "actor": "github-release-bot",
+      "category": "root_cause",
+      "summary": "Commit 7c9a41e lowered payment client timeout to 800ms",
+      "details": "Release diff between v2.41.3 and v2.42.0 changed PAYMENT_CLIENT_TIMEOUT_MS from 4500ms to 800ms in prod config overlay.",
+      "evidenceMetadata": {
+        "service": "payment-gateway-adapter",
+        "commitSha": "7c9a41e9d04f8b",
+        "diffSummary": "PAYMENT_CLIENT_TIMEOUT_MS: 4500 -> 800"
+      }
+    },
+    {
+      "id": "EVT-006",
+      "timestamp": "2026-12-23T14:24:02Z",
+      "source": "argocd",
+      "sourceAuthority": "authoritative_system",
+      "actor": "maya.lin@acme.io",
+      "category": "rollback_initiated",
+      "summary": "Rollback initiated: checkout-api v2.42.0 → v2.41.3",
+      "details": "ArgoCD rollback command accepted with operation ID rbk-eu-8821. This proves rollback STARTED, not that it COMPLETED safely.",
+      "declaredClaim": "Rollback command queued; waiting for rollout completion and health verification.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "cluster": "prod-eu-west-1",
+        "namespace": "checkout-prod",
+        "rollbackOperationId": "rbk-eu-8821",
+        "previousRevision": "v2.42.0",
+        "targetRevision": "v2.41.3",
+        "deploymentStatus": "PROGRESSING"
+      }
+    },
+    {
+      "id": "EVT-007",
+      "timestamp": "2026-12-23T14:27:40Z",
+      "source": "slack",
+      "sourceAuthority": "chat_message",
+      "actor": "@maya.lin",
+      "category": "communication",
+      "summary": "Slack note: \"Rollback looks done, dashboard seems quieter\"",
+      "details": "Informal message posted in #inc-0418-checkout without attaching deployment controller output, pod readiness counts, or synthetic checkout probe results.",
+      "declaredClaim": "Claims rollback is done based on visual dashboard impression.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "isAssumption": true
+      }
+    },
+    {
+      "id": "EVT-008",
+      "timestamp": "2026-12-23T14:28:15Z",
+      "source": "kubernetes",
+      "sourceAuthority": "authoritative_system",
+      "actor": "kube-controller-manager",
+      "category": "rollback_confirmed",
+      "summary": "Rollout snapshot incomplete: 8/12 replicas ready (PROGRESSING)",
+      "details": "Kubernetes deployment status captured mid-rollout. Four pods remain terminating/unready on v2.42.0; rollout cannot be treated as complete.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "cluster": "prod-eu-west-1",
+        "namespace": "checkout-prod",
+        "rollbackOperationId": "rbk-eu-8821",
+        "targetRevision": "v2.41.3",
+        "deploymentStatus": "PROGRESSING",
+        "replicasReady": 8,
+        "replicasDesired": 12,
+        "isIncomplete": true
+      }
+    },
+    {
+      "id": "EVT-009",
+      "timestamp": "2026-12-23T14:31:05Z",
+      "source": "oncall-manual",
+      "sourceAuthority": "human_assertion",
+      "actor": "maya.lin@acme.io",
+      "category": "communication",
+      "summary": "Draft shift note: \"EU-West checkout recovered\"",
+      "details": "Manually typed handoff draft asserting service recovery before authoritative rollout completion or post-rollback synthetic canary verification.",
+      "declaredClaim": "Asserts checkout recovered without corroborating telemetry or rollout digest.",
+      "evidenceMetadata": {
+        "service": "checkout-api",
+        "isAssumption": true
+      }
+    },
+    {
+      "id": "EVT-010",
+      "timestamp": "2026-12-23T14:33:22Z",
+      "source": "datadog",
+      "sourceAuthority": "observability_telemetry",
+      "actor": "datadog-agent-monitor",
+      "category": "telemetry_gap",
+      "summary": "Telemetry gap: stripe-webhook-worker queue depth unknown",
+      "details": "Prometheus/Datadog scrape for stripe-webhook-worker metrics has been absent for 262 seconds. Backlog status is unknown.",
+      "evidenceMetadata": {
+        "service": "stripe-webhook-worker",
+        "cluster": "prod-eu-west-1",
+        "scrapeGapSeconds": 262,
+        "isMissingData": true
+      }
+    }
+  ]
+}
