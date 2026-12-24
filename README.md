@@ -6,7 +6,7 @@
 
 HANDOFF CHECK helps DevOps engineers, SREs, and on-call responders prevent dangerous shift-handoff blind spots. Instead of trusting prose incident summaries or informal Slack messages like *"rollback looks done"*, it evaluates every incident event through a deterministic TypeScript evidence engine and **blocks handoff until mandatory verification gates pass with authoritative proof**.
 
-> **Live Demo URL:** _Add your Vercel deployment URL here after deploying (e.g. `https://handoff-check.vercel.app`)_
+> **Live Demo URL:** `(https://handoff-check-livid.vercel.app/)`
 
 ---
 
